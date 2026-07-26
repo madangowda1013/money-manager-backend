@@ -33,9 +33,13 @@ async function ensureGoalsTable() {
 
   await pool.query('ALTER TABLE goal_progress ADD COLUMN IF NOT EXISTS user_id UUID');
   await pool.query('ALTER TABLE goal_progress ADD COLUMN IF NOT EXISTS date DATE DEFAULT CURRENT_DATE');
+  // Older deployments used progress_date. Keep it populated so that an existing
+  // NOT NULL constraint on that column does not reject new progress entries.
+  await pool.query('ALTER TABLE goal_progress ADD COLUMN IF NOT EXISTS progress_date DATE DEFAULT CURRENT_DATE');
   await pool.query('ALTER TABLE goal_progress ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()');
   await pool.query('UPDATE goal_progress SET user_id = goals.user_id FROM goals WHERE goal_progress.goal_id = goals.id AND goal_progress.user_id IS NULL');
   await pool.query('UPDATE goal_progress SET date = CURRENT_DATE WHERE date IS NULL');
+  await pool.query('UPDATE goal_progress SET progress_date = date WHERE progress_date IS NULL');
 }
 
 function normalizeGoalBody(body) {
@@ -119,10 +123,10 @@ router.get('/', auth, async (req, res) => {
     );
 
     const progressResult = await pool.query(
-      `SELECT id, goal_id, amount::float AS amount, date, note, created_at
+      `SELECT id, goal_id, amount::float AS amount, COALESCE(date, progress_date) AS date, note, created_at
        FROM goal_progress
        WHERE user_id = $1
-       ORDER BY date DESC, created_at DESC`,
+       ORDER BY COALESCE(date, progress_date) DESC, created_at DESC`,
       [req.user.id]
     );
 
@@ -159,10 +163,10 @@ router.get('/:id', auth, async (req, res) => {
     }
 
     const progressResult = await pool.query(
-      `SELECT id, goal_id, amount::float AS amount, date, note, created_at
+      `SELECT id, goal_id, amount::float AS amount, COALESCE(date, progress_date) AS date, note, created_at
        FROM goal_progress
        WHERE goal_id = $1 AND user_id = $2
-       ORDER BY date DESC, created_at DESC`,
+       ORDER BY COALESCE(date, progress_date) DESC, created_at DESC`,
       [req.params.id, req.user.id]
     );
 
@@ -306,9 +310,9 @@ router.post('/:id/progress', auth, async (req, res) => {
     }
 
     const result = await pool.query(
-      `INSERT INTO goal_progress (goal_id, user_id, amount, date, note)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, goal_id, amount::float AS amount, date, note, created_at`,
+      `INSERT INTO goal_progress (goal_id, user_id, amount, date, progress_date, note)
+       VALUES ($1, $2, $3, $4, $4, $5)
+       RETURNING id, goal_id, amount::float AS amount, COALESCE(date, progress_date) AS date, note, created_at`,
       [req.params.id, req.user.id, amount, date, note]
     );
 
