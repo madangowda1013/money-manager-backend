@@ -40,6 +40,25 @@ async function ensureGoalsTable() {
   await pool.query('UPDATE goal_progress SET user_id = goals.user_id FROM goals WHERE goal_progress.goal_id = goals.id AND goal_progress.user_id IS NULL');
   await pool.query('UPDATE goal_progress SET date = CURRENT_DATE WHERE date IS NULL');
   await pool.query('UPDATE goal_progress SET progress_date = date WHERE progress_date IS NULL');
+
+  // A previous schema named the parent table savings_goals. Its leftover foreign
+  // key rejects valid IDs from the current goals table, so remove only that
+  // obsolete constraint. The progress route verifies goal ownership before insert.
+  await pool.query(`
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1
+        FROM pg_constraint constraint_info
+        JOIN pg_class referenced_table ON referenced_table.oid = constraint_info.confrelid
+        WHERE constraint_info.conname = 'goal_progress_goal_id_fkey'
+          AND constraint_info.conrelid = 'goal_progress'::regclass
+          AND referenced_table.relname = 'savings_goals'
+      ) THEN
+        ALTER TABLE goal_progress DROP CONSTRAINT goal_progress_goal_id_fkey;
+      END IF;
+    END $$;
+  `);
 }
 
 function normalizeGoalBody(body) {
