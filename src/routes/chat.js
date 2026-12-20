@@ -225,19 +225,34 @@ async function getFinancialSummary(userId) {
   return summary;
 }
 
-router.post('/', auth, applyRateLimit, async (req, res) => {
-  const validationError = validateRequest(req.body);
+const DEFAULT_ANALYSE_MESSAGE = 'Analyse my income, expenses, top spending categories, monthly trends, budgets, and goals, and give practical budgeting and savings suggestions in Indian Rupees.';
+
+async function handleChatRequest(req, res, { forceFinancialData = false } = {}) {
+  const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body))
+    ? { ...req.body }
+    : {};
+
+  if (forceFinancialData) {
+    if (body.message === undefined || (typeof body.message === 'string' && !body.message.trim())) {
+      body.message = DEFAULT_ANALYSE_MESSAGE;
+    }
+    if (body.includeFinancialData === undefined) {
+      body.includeFinancialData = true;
+    }
+  }
+
+  const validationError = validateRequest(body);
   if (validationError) {
     return res.status(400).json({ success: false, message: validationError });
   }
 
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
-    return res.status(503).json({ success: false, message: 'Unable to generate AI response' });
+    return res.status(503).json({ success: false, message: 'AI service is not configured' });
   }
 
-  const message = req.body.message.trim();
-  const useFinancialData = req.body.includeFinancialData === true;
+  const message = body.message.trim();
+  const useFinancialData = body.includeFinancialData === true;
 
   try {
     let prompt = message;
@@ -246,7 +261,7 @@ router.post('/', auth, applyRateLimit, async (req, res) => {
       prompt += `\n\nVerified private financial summary for the authenticated user (use only these values; do not infer missing records):\n${JSON.stringify(financialSummary)}`;
     }
 
-    const contents = (req.body.history || []).map((entry) => ({
+    const contents = (body.history || []).map((entry) => ({
       role: entry.role,
       parts: [{ text: entry.text.trim() }]
     }));
@@ -258,7 +273,7 @@ router.post('/', auth, applyRateLimit, async (req, res) => {
       contents,
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,
-        maxOutputTokens: 800
+        maxOutputTokens: 2048
       }
     });
 
@@ -274,10 +289,26 @@ router.post('/', auth, applyRateLimit, async (req, res) => {
       financialDataUsed: useFinancialData
     });
   } catch (error) {
-    console.error('Chat request failed:', error.code || error.status || 'unknown');
+    const upstreamStatus = error.status || error.code || 'unknown';
+    console.error('Chat request failed:', upstreamStatus);
+
+    if (upstreamStatus === 401 || upstreamStatus === 403) {
+      return res.status(503).json({ success: false, message: 'AI service authentication failed' });
+    }
+    if (upstreamStatus === 429) {
+      return res.status(429).json({ success: false, message: 'AI service rate limit exceeded. Please try again shortly.' });
+    }
+    if (upstreamStatus === 404) {
+      return res.status(502).json({ success: false, message: 'AI model not found or unavailable' });
+    }
+
     const status = useFinancialData && error.code ? 503 : 502;
     return res.status(status).json({ success: false, message: 'Unable to generate AI response' });
   }
-});
+}
+
+router.post('/', auth, applyRateLimit, (req, res) => handleChatRequest(req, res));
+router.post('/analyse', auth, applyRateLimit, (req, res) => handleChatRequest(req, res, { forceFinancialData: true }));
+router.post('/analyze', auth, applyRateLimit, (req, res) => handleChatRequest(req, res, { forceFinancialData: true }));
 
 module.exports = router;
