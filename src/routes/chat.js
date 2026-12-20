@@ -269,7 +269,7 @@ async function handleChatRequest(req, res, { forceFinancialData = false } = {}) 
 
     const ai = new GoogleGenAI({ apiKey });
     const response = await ai.models.generateContent({
-      model: (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim(),
+      model: (process.env.GEMINI_MODEL || 'gemini-3.8-flash').trim(),
       contents,
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,
@@ -290,7 +290,7 @@ async function handleChatRequest(req, res, { forceFinancialData = false } = {}) 
     });
   } catch (error) {
     const upstreamStatus = error.status || error.code || 'unknown';
-    console.error('Chat request failed:', upstreamStatus);
+    console.error('Chat request failed:', upstreamStatus, error.message || '');
 
     if (upstreamStatus === 401 || upstreamStatus === 403) {
       return res.status(503).json({ success: false, message: 'AI service authentication failed' });
@@ -307,6 +307,12 @@ async function handleChatRequest(req, res, { forceFinancialData = false } = {}) 
   }
 }
 
+router.get('/history', auth, (req, res) => res.json({
+  success: true,
+  conversations: [],
+  history: [],
+  data: []
+}));
 router.post('/', auth, applyRateLimit, (req, res) => handleChatRequest(req, res));
 router.post('/analyse', auth, applyRateLimit, (req, res) => handleChatRequest(req, res, { forceFinancialData: true }));
 router.post('/analyze', auth, applyRateLimit, (req, res) => handleChatRequest(req, res, { forceFinancialData: true }));
