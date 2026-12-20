@@ -45,6 +45,7 @@ const transactionRoutes = require('./routes/transactions');
 const budgetRoutes = require('./routes/budgets');
 const goalRoutes = require('./routes/goals');
 const analyticsRoutes = require('./routes/analytics');
+const chatRoutes = require('./routes/chat');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/transactions', transactionRoutes);
@@ -53,6 +54,7 @@ app.use('/api/budgets', budgetRoutes);
 app.use('/api/goal', goalRoutes);
 app.use('/api/goals', goalRoutes);
 app.use('/api/analytics', analyticsRoutes);
+app.use('/api/chat', chatRoutes);
 app.get('/api/summary', analyticsRoutes.summary);
 app.get('/api/expenses-by-category', analyticsRoutes.expensesByCategory);
 app.get('/api/monthly-summary', analyticsRoutes.monthlySummary);
